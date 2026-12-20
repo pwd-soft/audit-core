@@ -123,7 +123,7 @@ namespace PWD.Audit
                 },
                 options =>
                 {
-                    options.SwaggerDoc("v1", new OpenApiInfo {Title = "Audit API", Version = "v1"});
+                    options.SwaggerDoc("v1", new OpenApiInfo { Title = "Audit API", Version = "v1" });
                     options.DocInclusionPredicate((docName, description) => true);
                     options.CustomSchemaIds(type => type.FullName);
                 });
@@ -205,16 +205,19 @@ namespace PWD.Audit
             //app.UseIdentityServer();
             app.UseAuthorization();
 
-            app.UseSwagger();
-            app.UseAbpSwaggerUI(options =>
+            if (env.IsDevelopment())
             {
-                options.SwaggerEndpoint("/swagger/v1/swagger.json", "Audit API");
+                app.UseSwagger();
+                app.UseAbpSwaggerUI(options =>
+                {
+                    options.SwaggerEndpoint("/swagger/v1/swagger.json", "Audit API");
 
-                var configuration = context.GetConfiguration();
-                options.OAuthClientId(configuration["AuthServer:SwaggerClientId"]);
-                options.OAuthClientSecret(configuration["AuthServer:SwaggerClientSecret"]);
-                options.OAuthScopes("Audit");
-            });
+                    var configuration = context.GetConfiguration();
+                    options.OAuthClientId(configuration["AuthServer:SwaggerClientId"]);
+                    options.OAuthClientSecret(configuration["AuthServer:SwaggerClientSecret"]);
+                    options.OAuthScopes("Audit");
+                });
+            }
 
             app.UseAuditing();
             app.UseAbpSerilogEnrichers();
