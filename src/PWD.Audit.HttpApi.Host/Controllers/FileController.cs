@@ -11,23 +11,37 @@ using PWD.Audit.DtoModels;
 using System.Net.Http.Headers;
 using PWD.Audit.InputDtos;
 using Volo.Abp.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Logging;
+using PWD.Audit.Security.Uploads;
+using System.Threading;
 
 namespace PWD.Audit.Controllers
 {
     [Route("api/[controller]/[action]")]
     [ApiController]
+    [Authorize]
     public class FileController : AbpController
     {
+        // Keep this aligned with FileUploadSecurity:MaxBatchSizeBytes.
+        private const long MaxUploadRequestBytes = 100 * 1024 * 1024;
+
         private readonly IWebHostEnvironment hostEnvironment;
+        private readonly IFileUploadService fileUploadService;
+        private readonly ILogger<FileController> logger;
         //private readonly IEmployeeAppService employeeAppService;
         //private readonly INomineeAppService nomineeAppService;
 
-        public FileController(IWebHostEnvironment hostEnvironment
+        public FileController(IWebHostEnvironment hostEnvironment,
+            IFileUploadService fileUploadService,
+            ILogger<FileController> logger
             //, 
             //IEmployeeAppService employeeAppService, INomineeAppService nomineeAppService
             )
         {
             this.hostEnvironment = hostEnvironment;
+            this.fileUploadService = fileUploadService;
+            this.logger = logger;
             //this.employeeAppService = employeeAppService;
             //this.nomineeAppService = nomineeAppService;
         }
@@ -46,85 +60,91 @@ namespace PWD.Audit.Controllers
 
 
         [HttpPost, ActionName("Upload")]
-        [DisableRequestSizeLimit]
-        public IActionResult FileUpload()
+        [RequestSizeLimit(MaxUploadRequestBytes)]
+        [RequestFormLimits(MultipartBodyLengthLimit = MaxUploadRequestBytes)]
+        public async Task<IActionResult> FileUpload()
         {
             try
             {
+                if (!Request.HasFormContentType)
+                {
+                    return BadRequest(new { message = "A multipart form upload is required." });
+                }
+
                 var files = Request.Form.Files;
-
-                if (files.Count > 0)
+                if (files == null || files.Count == 0)
                 {
-                    var attachments = new List<FileInput>();
-                    foreach (var file in files)
-                    {
-                        //var directoryName = Request.Form["directoryName"][0];
-                        
-                        //Creating temporary folder if not present in wwwroot
-                        var tempFolderName = Path.Combine("wwwroot", "Temp_Uploads");
-                        if (!Directory.Exists(tempFolderName))
-                        {
-                            DirectoryInfo di = Directory.CreateDirectory(tempFolderName);
-                        }
-
-                        //var folderName = Path.Combine("wwwroot", "Uploaded_Documents");
-                        var folderName = Path.Combine("wwwroot", "Temp_Uploads");
-
-                        var pathToSave = Path.Combine(Directory.GetCurrentDirectory(), folderName);
-                        var fileName = ContentDispositionHeaderValue.Parse(file.ContentDisposition).FileName.Trim('"');
-
-                        var fileUniqueId = Guid.NewGuid().ToString().ToLower().Replace("-", string.Empty);
-                        var uniqueFileName = $"{fileUniqueId}_{fileName}";
-
-                        var fullPath = Path.Combine(pathToSave, uniqueFileName);
-                        var path = Path.Combine(folderName, uniqueFileName);
-
-                        using (var stream = new FileStream(fullPath, FileMode.Create))
-                        {
-                            file.CopyTo(stream);
-                        }
-
-                        path = path.Replace(@"wwwroot\", string.Empty);
-
-
-                        attachments.Add(new FileInput {FileName = uniqueFileName, OriginalFileName = fileName, Path = path, FileSize = file.Length, IsFileUploaded = true });
-                    }
-
-                    var result = new
-                    {
-                        progress = 100,
-                        files = attachments
-                    };
-                    return new JsonResult(result);
+                    return BadRequest(new { message = "No files were provided." });
                 }
-                else
+
+                var result = await fileUploadService.UploadAsync(files, HttpContext.RequestAborted);
+                if (result.ScannerUnavailable)
                 {
-                    return BadRequest();
+                    return StatusCode(503, new
+                    {
+                        message = result.ErrorMessage ?? "Security scanning is temporarily unavailable. No files were uploaded."
+                    });
                 }
+
+                return new JsonResult(new
+                {
+                    progress = 100,
+                    files = result.Files,
+                    rejectedFiles = result.RejectedFiles
+                });
+            }
+            catch (FileUploadRequestException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (InvalidDataException ex)
+            {
+                logger.LogWarning(ex, "Invalid upload request.");
+                return BadRequest(new { message = "The upload request is invalid or exceeds the allowed size." });
+            }
+            catch (Microsoft.AspNetCore.Http.BadHttpRequestException ex)
+            {
+                logger.LogWarning(ex, "Upload request was rejected while reading the multipart body.");
+                return BadRequest(new { message = "The upload request is invalid or exceeds the allowed size." });
+            }
+            catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                return StatusCode(400, new { message = "The upload request was cancelled." });
             }
             catch (Exception ex)
             {
-                return StatusCode(500, $"Internal server error: {ex}");
+                logger.LogError(ex, "Unexpected error while uploading files.");
+                return StatusCode(500, new { message = "The upload could not be completed. Please try again." });
             }
         }
 
         [HttpPost, ActionName("DeleteFromFile")]
         public IActionResult DeleteFromFile(FileDeleteInput input)
         {
+            if (input == null || string.IsNullOrWhiteSpace(input.FilePath))
+            {
+                return BadRequest(new { message = "Invalid file path." });
+            }
+
+            var filePath = ResolveUploadFilePath(input.FilePath);
+            if (filePath == null)
+            {
+                return BadRequest(new { message = "Invalid file path." });
+            }
+
             try
             {
-                var filePath = Path.Combine(this.hostEnvironment.WebRootPath, input.FilePath);
-                FileInfo fi = new FileInfo(filePath);
-                if (fi != null)
+                if (System.IO.File.Exists(filePath))
                 {
                     System.IO.File.Delete(filePath);
-                    fi.Delete();
                 }
+
                 return new JsonResult(input.FileName);
             }
             catch (Exception ex)
             {
-                return StatusCode(500, $"Internal server error: {ex}");
+                logger.LogError(ex, "Failed to delete an uploaded file.");
+                return StatusCode(500, new { message = "The file could not be removed. Please try again." });
             }
         }
 
@@ -132,25 +152,47 @@ namespace PWD.Audit.Controllers
         [HttpPost, ActionName("DeleteFiles")]
         public IActionResult DeleteFiles(List<FileDeleteInput> deleteInputs)
         {
+            if (deleteInputs == null || deleteInputs.Count == 0)
+            {
+                return BadRequest(new { message = "No files were provided." });
+            }
+
+            var resolvedFiles = new List<KeyValuePair<FileDeleteInput, string>>();
+            foreach (var item in deleteInputs)
+            {
+                if (item == null || string.IsNullOrWhiteSpace(item.FilePath))
+                {
+                    return BadRequest(new { message = "Invalid file path." });
+                }
+
+                var filePath = ResolveUploadFilePath(item.FilePath);
+                if (filePath == null)
+                {
+                    return BadRequest(new { message = "Invalid file path." });
+                }
+
+                resolvedFiles.Add(new KeyValuePair<FileDeleteInput, string>(item, filePath));
+            }
+
             try
             {
                 var fileNames = new List<string>();
-                foreach (var item in deleteInputs)
+                foreach (var resolved in resolvedFiles)
                 {
-                    var filePath = Path.Combine(this.hostEnvironment.WebRootPath, item.FilePath);
-                    FileInfo fi = new FileInfo(filePath);
-                    if (fi != null)
+                    if (System.IO.File.Exists(resolved.Value))
                     {
-                        System.IO.File.Delete(filePath);
-                        fi.Delete();
+                        System.IO.File.Delete(resolved.Value);
                     }
-                    fileNames.Add(item.FileName);
+
+                    fileNames.Add(resolved.Key.FileName);
                 }
+
                 return new JsonResult(fileNames);
             }
             catch (Exception ex)
             {
-                return StatusCode(500, $"Internal server error: {ex}");
+                logger.LogError(ex, "Failed to delete uploaded files.");
+                return StatusCode(500, new { message = "The files could not be removed. Please try again." });
             }
         }
 
@@ -525,14 +567,15 @@ namespace PWD.Audit.Controllers
         [ActionName("Download")]
         public async Task<IActionResult> Download([FromQuery] string fileUrl, string fileName)
         {
-            if (fileUrl.Contains("Temp_Uploads"))
+            if (!string.IsNullOrWhiteSpace(fileUrl) && fileUrl.Contains("Temp_Uploads"))
             {
                 fileUrl = fileUrl.Replace("Temp_Uploads", "Uploaded_Documents");
             }
-            var filePath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", fileUrl);
-
-            if (!System.IO.File.Exists(filePath))
+            var filePath = ResolveWebRootPath(fileUrl);
+            if (filePath == null || !System.IO.File.Exists(filePath))
                 return NotFound();
+
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
 
             var memory = new MemoryStream();
             await using (var stream = new FileStream(filePath, FileMode.Open))
@@ -541,7 +584,57 @@ namespace PWD.Audit.Controllers
             }
             memory.Position = 0;
 
-            return File(memory, GetContentType(filePath), fileName);
+            // Supplying the download name makes the response an attachment,
+            // so uploaded content is not rendered in the application origin.
+            var downloadName = Path.GetFileName(fileName);
+            if (string.IsNullOrWhiteSpace(downloadName))
+            {
+                downloadName = Path.GetFileName(filePath);
+            }
+
+            return File(memory, GetContentType(filePath), downloadName);
+        }
+
+        private string ResolveUploadFilePath(string relativePath)
+        {
+            var filePath = ResolveWebRootPath(relativePath);
+            if (filePath == null)
+            {
+                return null;
+            }
+
+            var webRoot = Path.GetFullPath(hostEnvironment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"));
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+            return IsPathUnderDirectory(filePath, Path.Combine(webRoot, "Temp_Uploads"), comparison) ||
+                   IsPathUnderDirectory(filePath, Path.Combine(webRoot, "Uploaded_Documents"), comparison)
+                ? filePath
+                : null;
+        }
+
+        private static bool IsPathUnderDirectory(string candidatePath, string directoryPath, StringComparison comparison)
+        {
+            var fullDirectory = Path.GetFullPath(directoryPath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return candidatePath.StartsWith(fullDirectory, comparison);
+        }
+
+        private string ResolveWebRootPath(string relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath))
+            {
+                return null;
+            }
+
+            var webRoot = Path.GetFullPath(hostEnvironment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"));
+            var normalizedRelativePath = relativePath
+                .Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+            var candidate = Path.GetFullPath(Path.Combine(webRoot, normalizedRelativePath));
+            var rootWithSeparator = webRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return candidate.StartsWith(rootWithSeparator, comparison) ? candidate : null;
         }
 
 

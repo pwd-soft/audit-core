@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using PWD.Audit.EntityFrameworkCore;
 using PWD.Audit.MultiTenancy;
+using PWD.Audit.Security.Uploads;
 using StackExchange.Redis;
 using Microsoft.OpenApi.Models;
 using Volo.Abp;
@@ -61,6 +62,17 @@ namespace PWD.Audit
             ConfigureRedis(context, configuration, hostingEnvironment);
             ConfigureCors(context, configuration);
             ConfigureSwaggerServices(context, configuration);
+            ConfigureUploadSecurity(context, configuration);
+        }
+
+        private void ConfigureUploadSecurity(ServiceConfigurationContext context, IConfiguration configuration)
+        {
+            context.Services.Configure<FileUploadOptions>(
+                configuration.GetSection(FileUploadOptions.SectionName));
+
+            context.Services.AddSingleton<IMalwareScanner, ClamAvMalwareScanner>();
+            context.Services.AddSingleton<IFileContentValidator, FileContentValidator>();
+            context.Services.AddScoped<IFileUploadService, FileUploadService>();
         }
 
         private void ConfigureCache(ServiceConfigurationContext context)
@@ -192,6 +204,7 @@ namespace PWD.Audit
             }
 
             app.UseCorrelationId();
+            app.UseUploadStaticFileProtection();
             app.UseStaticFiles();
             app.UseRouting();
             app.UseCors(DefaultCorsPolicyName);
