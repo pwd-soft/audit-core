@@ -69,7 +69,7 @@ namespace PWD.Audit.Services
                     attachment.AttachmentType = AttachmentType.Response;
                 }
                 // Process attachments to upload folder
-                FileProcessing.PorcessFilesToUploadFolder(input.ObjectionId, input.Attachments.ToList());
+                FileProcessing.ProcessFilesToUploadFolder(input.ObjectionId, input.Attachments.ToList());
                 _attachmentService.InsertBulkAsync(input.Attachments).GetAwaiter().GetResult();
             }
 
@@ -204,7 +204,7 @@ namespace PWD.Audit.Services
                     attachment.AttachmentType = AttachmentType.Response;
                 }
                 // Process attachments to upload folder
-                FileProcessing.PorcessFilesToUploadFolder(input.ObjectionId, input.Attachments.ToList());
+                FileProcessing.ProcessFilesToUploadFolder(input.ObjectionId, input.Attachments.ToList());
                 _attachmentService.InsertBulkAsync(input.Attachments).GetAwaiter().GetResult();
             }
 
@@ -280,7 +280,7 @@ namespace PWD.Audit.Services
                     attachment.AttachmentType = AttachmentType.ResponseRejected;
                 }
                 // Process attachments to upload folder
-                FileProcessing.PorcessFilesToUploadFolder(input.ObjectionId, input.Attachments.ToList());
+                FileProcessing.ProcessFilesToUploadFolder(input.ObjectionId, input.Attachments.ToList());
                 _attachmentService.InsertBulkAsync(input.Attachments).GetAwaiter().GetResult();
             }
 

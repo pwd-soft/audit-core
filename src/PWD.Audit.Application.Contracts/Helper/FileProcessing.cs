@@ -8,7 +8,7 @@ namespace PWD.Audit.Helper
 {
     public static class FileProcessing
     {
-        public static void PorcessFilesToUploadFolder(int objectionId, List<AttachmentDto> fileDataInput)
+        public static void ProcessFilesToUploadFolder(int objectionId, List<AttachmentDto> fileDataInput)
         {
             var directoryName = objectionId.ToString();
             var folderName = Path.Combine("wwwroot", "Uploaded_Documents", directoryName);

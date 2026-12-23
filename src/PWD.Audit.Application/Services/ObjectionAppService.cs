@@ -49,7 +49,7 @@ namespace PWD.Audit.Services
                     attachment.AttachmentType = AttachmentType.Objection;
                 }
                 // Process attachments to upload folder
-                FileProcessing.PorcessFilesToUploadFolder(newObjection.Id, objectionInput.Attachments);
+                FileProcessing.ProcessFilesToUploadFolder(newObjection.Id, objectionInput.Attachments);
                 _attachmentService.InsertBulkAsync(objectionInput.Attachments).GetAwaiter().GetResult();
             }
 
@@ -75,7 +75,7 @@ namespace PWD.Audit.Services
         //    var existingAttachments = new List<FileDataInput>();
 
         //    //Processing proper image path
-        //    fileDataInput = PorcessFilesToUploadFolder(objectionId, fileDataInput);
+        //    fileDataInput = ProcessFilesToUploadFolder(objectionId, fileDataInput);
 
         //    if (attachments is not null)
         //    {
@@ -99,9 +99,9 @@ namespace PWD.Audit.Services
         //    return existingAttachments;
         //}
 
-        //private List<AttachmentDto> PorcessFilesToUploadFolder(int objectionId, List<AttachmentDto> fileDataInput)
+        //private List<AttachmentDto> ProcessFilesToUploadFolder(int objectionId, List<AttachmentDto> fileDataInput)
 
-        //private void PorcessFilesToUploadFolder(int objectionId, List<AttachmentDto> fileDataInput)
+        //private void ProcessFilesToUploadFolder(int objectionId, List<AttachmentDto> fileDataInput)
         //{
         //    var directoryName = objectionId.ToString();
         //    var folderName = Path.Combine("wwwroot", "Uploaded_Documents", directoryName);
@@ -189,7 +189,7 @@ namespace PWD.Audit.Services
                     attachment.AttachmentType = AttachmentType.Objection;
                 }
                 // Process attachments to upload folder
-                FileProcessing.PorcessFilesToUploadFolder(objectionInput.Id, objectionInput.Attachments);
+                FileProcessing.ProcessFilesToUploadFolder(objectionInput.Id, objectionInput.Attachments);
                 _attachmentService.InsertBulkAsync(objectionInput.Attachments).GetAwaiter().GetResult();
             }
 
