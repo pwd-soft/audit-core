@@ -61,7 +61,10 @@ namespace PWD.Audit
             ConfigureVirtualFileSystem(context);
             ConfigureRedis(context, configuration, hostingEnvironment);
             ConfigureCors(context, configuration);
-            ConfigureSwaggerServices(context, configuration);
+            if (hostingEnvironment.IsDevelopment())
+            {
+                ConfigureSwaggerServices(context, configuration);
+            }
             ConfigureUploadSecurity(context, configuration);
         }
 
